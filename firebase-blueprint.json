@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Represents a user of the application",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "examiner"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Represents an exam created by an examiner",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "duration": { "type": "number", "description": "Duration in minutes" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "questionCount": { "type": "number" }
+      },
+      "required": ["title", "duration", "createdBy"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "A single question within an exam",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "options": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "correctAnswer": { "type": "number", "description": "Index of the correct option" },
+        "explanation": { "type": "string" }
+      },
+      "required": ["text", "options", "correctAnswer"]
+    },
+    "Attempt": {
+      "title": "Attempt",
+      "description": "A student's attempt at an exam",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "examId": { "type": "string" },
+        "examTitle": { "type": "string" },
+        "score": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "startedAt": { "type": "number" },
+        "completedAt": { "type": "number" },
+        "status": { "type": "string", "enum": ["in-progress", "completed"] },
+        "answers": { "type": "object", "description": "Map of questionId to selected option index" }
+      },
+      "required": ["userId", "examId", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/exams/{examId}": {
+      "schema": "Exam",
+      "description": "Top-level exam details"
+    },
+    "/exams/{examId}/questions/{questionId}": {
+      "schema": "Question",
+      "description": "Questions for a specific exam"
+    },
+    "/attempts/{attemptId}": {
+      "schema": "Attempt",
+      "description": "Exam attempts by users"
+    }
+  }
+}

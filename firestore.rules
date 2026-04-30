@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function getUserData(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data;
+    }
+
+    function isExaminer() {
+      return isSignedIn() && getUserData(request.auth.uid).role == 'examiner';
+    }
+
+    // --- Collection Rules ---
+
+    // Users
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt']) &&
+               data.keys().size() == 5 &&
+               data.uid == request.auth.uid &&
+               data.email is string && data.email.size() <= 200 &&
+               data.role in ['student', 'examiner'] &&
+               data.createdAt is int;
+      }
+
+      allow get: if isSignedIn();
+      allow list: if isExaminer(); // Examiners can see students? Maybe limited.
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'role']) &&
+        isValidUser(request.resource.data)
+      );
+    }
+
+    // Exams
+    match /exams/{examId} {
+      function isValidExam(data) {
+        return data.keys().hasAll(['title', 'description', 'duration', 'createdBy', 'createdAt', 'questionCount']) &&
+               data.title is string && data.title.size() <= 200 &&
+               data.createdBy == request.auth.uid;
+      }
+
+      allow read: if isSignedIn();
+      allow create: if isExaminer() && isValidExam(request.resource.data);
+      allow update: if isExaminer() && resource.data.createdBy == request.auth.uid && (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'duration', 'questionCount'])
+      );
+      allow delete: if isExaminer() && resource.data.createdBy == request.auth.uid;
+
+      // Questions (Subcollection)
+      match /questions/{questionId} {
+        function isValidQuestion(data) {
+          return data.keys().hasAll(['text', 'options', 'correctAnswer']) &&
+                 data.text is string && data.text.size() <= 1000 &&
+                 data.options is list && data.options.size() >= 2 &&
+                 data.correctAnswer is int;
+        }
+
+        allow read: if isSignedIn();
+        allow write: if isExaminer() && get(/databases/$(database)/documents/exams/$(examId)).data.createdBy == request.auth.uid;
+      }
+    }
+
+    // Attempts
+    match /attempts/{attemptId} {
+      function isValidAttempt(data) {
+        return data.keys().hasAll(['userId', 'examId', 'status', 'startedAt']) &&
+               data.userId == request.auth.uid &&
+               data.status in ['in-progress', 'completed'];
+      }
+
+      allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || isExaminer());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isExaminer());
+      allow create: if isSignedIn() && isValidAttempt(request.resource.data);
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && 
+                    resource.data.status == 'in-progress' &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasAny(['answers', 'status', 'score', 'completedAt', 'totalQuestions']);
+    }
+  }
+}
